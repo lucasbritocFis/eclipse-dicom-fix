@@ -28,6 +28,12 @@
     color: #455d76;
 }
 
+.dicom-masthead p {
+    margin: .25rem 0 0;
+    color: #455d76;
+    font-size: .9rem;
+}
+
 .st-key-demo_intro, .st-key-result_panel, .st-key-scan_panel, .st-key-convert_panel {
     background: #ffffff;
     border: 1px solid #d8e2ed;
@@ -44,6 +50,7 @@
 .st-key-demo_intro h2 {
     font-size: clamp(1.9rem, 5vw, 2.65rem);
     line-height: 1.12;
+    text-wrap: balance;
 }
 
 .st-key-demo_intro [data-testid="stMarkdown"] [data-testid="stMarkdownContainer"] > p {
@@ -64,6 +71,10 @@
 
 [data-testid="stCaptionContainer"] > [data-testid="stMarkdownContainer"] > p {
     color: #53667c;
+}
+
+.st-key-project_info a {
+    color: #244e7d;
 }
 
 .st-key-comparison strong {

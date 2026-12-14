@@ -24,6 +24,7 @@ from eclipse_dicom_fix import (
 
 ROOT = Path(__file__).resolve().parent
 DEMO_SOURCE = ROOT / "examples" / "demo"
+PROJECT_URL = "https://github.com/lucasbritocFis/eclipse-dicom-fix/tree/dicom-preflight-online"
 LOCAL_MODE = os.environ.get("DICOM_PREFLIGHT_LOCAL") == "1" and st.get_option("server.address") in (
     "127.0.0.1", "::1", "localhost",
 )
@@ -177,9 +178,13 @@ def show_demo_start(scan, codecs):
     with st.container(key="demo_intro"):
         actions, preview = st.columns([1.6, 1], vertical_alignment="center", gap="large")
         with actions:
-            st.header("Convert a DICOM image")
-            st.write("Decompress a JPEG Lossless image and check that every pixel matches the original.")
-            if st.button("Convert sample", key="convert_button", type="primary", disabled=not eligible):
+            st.header("Investigate a failed DICOM import")
+            st.write("When a scan fails to import into Eclipse TPS, check how its image data is encoded.")
+            st.write(
+                "Convert supported JPEG Lossless images to uncompressed DICOM "
+                "and verify that the pixels and geometry match."
+            )
+            if st.button("Try the synthetic CT demo", key="convert_button", type="primary", disabled=not eligible):
                 if "demo_workspace" not in st.session_state:
                     st.session_state.demo_workspace = TemporaryDirectory(prefix="dicom-preflight-demo-")
                 run_conversion(scan, [record.label for record in eligible], st.session_state.demo_workspace.name)
@@ -189,7 +194,7 @@ def show_demo_start(scan, codecs):
             if eligible:
                 record = eligible[0]
                 try:
-                    st.image(enlarge(demo_image(record.relative_path)), caption="Bundled synthetic CT image", width=216)
+                    st.image(enlarge(demo_image(record.relative_path)), caption="Synthetic CT · JPEG Lossless", width=216)
                 except (OSError, RuntimeError, ValueError):
                     st.caption("The sample image could not be previewed.")
             else:
@@ -219,6 +224,8 @@ def show_results(scan, run):
                 if len(verified) > 1 else next(iter(verified))
             )
             result = verified[label]
+            source_uid = result.record.syntax_uid.rsplit(".", 1)[-1]
+            st.caption(f"JPEG Lossless (.{source_uid}) → Explicit VR Little Endian (uncompressed)")
             show_comparison(scan, result)
 
         if LOCAL_MODE:
@@ -281,7 +288,10 @@ def show_comparison(scan, result):
 mode_label = "Local processing" if LOCAL_MODE else "Online demo · Synthetic data"
 st.html(f"""
 <header class="dicom-masthead">
-    <h1>DICOM Check</h1>
+    <div>
+        <h1>DICOM Check</h1>
+        <p>DICOM import troubleshooting for radiotherapy</p>
+    </div>
     <span>{mode_label}</span>
 </header>
 """)
@@ -310,4 +320,8 @@ else:
             show_file_details(scan.records[0])
             st.caption("Output format: Explicit VR Little Endian (1.2.840.10008.1.2.1)")
 
-st.caption("Research prototype · Eclipse import untested")
+with st.container(key="project_info"):
+    if not LOCAL_MODE:
+        st.caption(f"[Use DICOM Check locally with your own files]({PROJECT_URL}#run-on-windows)")
+    st.caption(f"By [Lucas Brito](https://github.com/lucasbritocFis) · [Project on GitHub]({PROJECT_URL})")
+    st.caption("Research prototype · Eclipse TPS import untested")
