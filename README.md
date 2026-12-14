@@ -1,8 +1,14 @@
 # DICOM Check
 
-DICOM Check is a Streamlit tool for inspecting DICOM folders and verifying JPEG Lossless decompression before interoperability testing.
+DICOM Check helps medical physicists investigate DICOM image import failures in radiotherapy workflows, including those that use Eclipse TPS. It inspects how image data is encoded and can create a verified, uncompressed copy of an eligible JPEG Lossless image.
 
-**v0.1 is a research prototype. Clinical validation and Eclipse TPS import testing are outside this release.**
+## The problem it addresses
+
+When a CT series opens in a DICOM viewer and fails to import into a treatment planning system, one attribute to check is the **Transfer Syntax UID**. It describes how the DICOM data is encoded. DICOM Check reports the source encoding and SOP Class, assesses conversion eligibility, and reopens the converted copy to check stored pixel values and DICOM metadata, including geometry. The source files are preserved. [DICOM PS3.5](https://dicom.nema.org/medical/dicom/current/output/html/part05.html)
+
+**Verified example.** In the bundled synthetic CT slice, all **16,384 stored pixels** matched exactly after converting JPEG Lossless `.70` to Explicit VR Little Endian. Dataset metadata matched the verification checks, and the tool generated a CSV report.
+
+**Scope.** v0.1 is a research prototype for investigating encoding-related failures. Corrupt files, incomplete series and DICOM-RT conversion are outside its scope. At this stage, the tool is intended for nonclinical evaluation. Eclipse TPS import remains untested.
 
 ## Online demo
 
