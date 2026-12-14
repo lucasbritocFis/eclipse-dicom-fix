@@ -1,5 +1,5 @@
-pydicom>=2.4
-pylibjpeg>=2.0
-pylibjpeg-libjpeg>=2.0
-pylibjpeg-openjpeg>=2.0
-numpy
+pydicom>=3.0.2,<4
+numpy>=1.26,<3
+pylibjpeg>=2.0,<3
+pylibjpeg-libjpeg>=2.2,<3
+streamlit>=1.49,<2

@@ -1,144 +1,66 @@
-# eclipse-dicom-fix
+# DICOM Preflight
 
-> Re-encode DICOM files in compressed transfer syntaxes to **Implicit VR Little Endian** for clean import into Varian Eclipse Treatment Planning System.
+DICOM Preflight is a local Streamlit tool for inspecting DICOM folders and verifying JPEG Lossless decompression before interoperability testing.
 
-**Status:** 🚧 v0.1 in development
+**v0.1 is a research prototype. Clinical validation and Eclipse TPS import testing are outside this release.**
 
----
+## Online demo
 
-## The clinical problem this solves
+The hosted app includes a synthetic CT image encoded as JPEG Lossless .70. Select **Load synthetic demo**, open **Convert & Verify**, then run the conversion. The viewer and the downloadable DICOM and CSV use the actual conversion result. Hosted mode restricts file access to the bundled example and its temporary results.
 
-Varian Eclipse TPS imports DICOMs reliably only in uncompressed transfer syntaxes — primarily **Implicit VR Little Endian** (`1.2.840.10008.1.2`) and Explicit VR Little Endian. When DICOM data arrives in **JPEG Lossless** (`1.2.840.10008.1.2.4.70`), JPEG 2000, or similar compressed syntaxes, Eclipse refuses the import with cryptic errors.
+For Streamlit Community Cloud, use `app.py` as the entry point and select Python 3.12. The app reads `requirements.txt` on startup. To deploy privately, use the visibility settings in Streamlit Community Cloud before inviting viewers.
 
-This happens routinely in clinical practice:
+## Run on Windows
 
-- Patients arrive with external CT scans on CD from imaging centers that compress DICOM to save storage
-- PET-CT or MR studies come from PACS systems that auto-compress on archive
-- Third-party segmentation tools (TotalSegmentator, AI vendors) output compressed DICOM
-- Legacy archives store everything compressed
+Install 64-bit Python 3.11 or 3.12, then double-click `run_windows.bat` from the repository. The launcher creates `.venv`, installs the dependencies, and starts Streamlit on the local computer.
 
-The current workaround is manual: open every file in OsiriX/Horos and re-export, or run `gdcmconv` per file. Both are slow and error-prone for full CT series with hundreds of slices.
-
-This tool runs in seconds on a directory and produces an Eclipse-ready copy with original structure preserved.
-
----
-
-## What it does
-
-- Walks a source directory recursively
-- Detects DICOM files in compressed transfer syntaxes
-- Decompresses pixel data
-- Re-encodes to Implicit VR Little Endian
-- Mirrors the directory structure in the output folder
-- Skips files already in Eclipse-compatible syntaxes
-- Reports converted / skipped / failed counts
-
----
-
-## Supported input transfer syntaxes
-
-| UID | Name | Status |
-|-----|------|--------|
-| `1.2.840.10008.1.2.4.70` | JPEG Lossless | ✅ v0.1 |
-| `1.2.840.10008.1.2.4.80` | JPEG-LS Lossless | ✅ v0.1 |
-| `1.2.840.10008.1.2.4.81` | JPEG-LS Near-Lossless | ✅ v0.1 |
-| `1.2.840.10008.1.2.4.90` | JPEG 2000 Lossless | 🚧 v0.2 |
-| `1.2.840.10008.1.2.4.91` | JPEG 2000 | 🚧 v0.2 |
-| `1.2.840.10008.1.2.5`    | RLE Lossless | 🚧 v0.2 |
-
-Files already in Implicit/Explicit VR Little Endian pass through unchanged.
-
----
-
-## Installation
+To run from a terminal on macOS or Linux:
 
 ```bash
-git clone https://github.com/lucasbritocFis/eclipse-dicom-fix.git
-cd eclipse-dicom-fix
-pip install -r requirements.txt
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+DICOM_PREFLIGHT_LOCAL=1 .venv/bin/python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
----
+Open the address printed by Streamlit. The local address is `http://127.0.0.1:8501`. Use Ctrl+C in the terminal to stop it. Local folder scanning requires both the local mode variable and a loopback listener. The source and output paths are on the machine running Streamlit.
 
-## Usage
+## Workflow
+
+1. Enter a **Source folder** and select **Scan folder**. The inventory reads DICOM Part 10 headers recursively, including files without extensions. Links and filesystem junctions inside the source tree are excluded.
+2. Open **Inspector** to check modality, the SOP Class, the Transfer Syntax UID, compression, lossy history, and the reason for an instance's status. Files without a Part 10 header are flagged for review.
+3. In **Convert & Verify**, enter a separate output folder and select eligible instances. Each run creates a new `preflight-…` folder. Verified copies appear under `dicom/`, retaining their source-relative names and directories. A run can contain part of a series.
+4. Open **Viewer** to compare the original, converted image, and absolute difference map. Both grayscale images use the same display range. Black in the difference map means zero change. The displayed error metrics use stored integer values before any display scaling.
+5. Download **verification.csv** or find it in the run folder. It records per-instance results, technical UIDs, pixel and metadata checks, error metrics, sizes, and elapsed time. The CSV omits source paths, filenames, patient identifiers, and instance UIDs.
+
+## Conversion scope
+
+| Input transfer syntax | Transfer Syntax UID | v0.1 |
+| --- | --- | --- |
+| JPEG Lossless, Process 14 | `1.2.840.10008.1.2.4.57` | Convert and verify |
+| JPEG Lossless, Process 14, Selection Value 1 | `1.2.840.10008.1.2.4.70` | Convert and verify |
+| Other encodings | Varies | Inspect |
+
+The output is **Explicit VR Little Endian** (`1.2.840.10008.1.2.1`). Conversion covers classic CT, MR and PET Image Storage with one frame, one sample per pixel, MONOCHROME1 or MONOCHROME2, and 8- or 16-bit allocated integer pixels. Images over 32 megapixels, color, enhanced/multiframe, Secondary Capture, and radiotherapy objects are outside the conversion scope. Missing or inconsistent geometry, inconsistent instance identifiers, or recorded lossy compression blocks conversion. An absent lossy history field appears as **Unknown**.
+
+The converter checks the JPEG stream against the declared lossless process, dimensions, and precision. It decodes with pylibjpeg, stages the re-encoded file, then reopens it and compares pixel shape, dtype and values. It compares dataset elements, including nested sequences, except Pixel Data and encapsulation offset/length fields. It checks the output transfer syntax and its file-meta SOP identifiers separately. The source file is opened read-only and its SHA-256 is checked before publishing each verified copy. Parse and decoder warnings require review. Failed instances have no published DICOM output. Successfully verified instances in the same run remain available.
+
+Converted DICOM files retain the source metadata, including identifiers and the SOP Instance UID. Keep the source, output, and CSV within your organization's authorized storage. The local launcher binds to loopback and Streamlit usage statistics are disabled. A technical verification result does not establish DICOM conformance or downstream import behavior.
+
+## Tests
 
 ```bash
-# Directory of compressed DICOMs → directory of Eclipse-ready DICOMs
-python eclipse_dicom_fix.py /path/to/incoming-ct/ /path/to/eclipse-ready/
-
-# Single file
-python eclipse_dicom_fix.py /path/to/file.dcm /path/to/output.dcm
-
-# Verbose mode (per-file logging)
-python eclipse_dicom_fix.py /path/to/incoming-ct/ /path/to/eclipse-ready/ -v
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
 ```
 
----
+Use the active virtual environment, or replace `python` with its Python executable. Tests generate real monochrome JPEG Lossless codestreams from known synthetic arrays. Process 14 (.57) uses predictor 2 and SV1 (.70) uses predictor 1. End-to-end tests cover synthetic classic CT, MR, and PET, signed 12-bit and unsigned 16-bit stored values, metadata preservation, blocked conversions, and the Streamlit workflow. See [the test plan](tests/test_plan.md) for the test boundaries.
 
-## Example output
+Validated with Python 3.12 on Linux using pydicom 3.0.2, NumPy 2.5.5, pylibjpeg 2.1.0, pylibjpeg-libjpeg 2.5.0, and Streamlit 1.68.0. The Windows launcher was supplied for local use. Windows execution and clinical system imports were not tested.
 
-```
-2026-05-12 09:14:22  INFO  Found 247 DICOM files in /home/lucas/incoming-ct/
-2026-05-12 09:14:25  INFO  Converted 247 files in 3.1s
-Converted: 247 | Skipped (already compatible): 0 | Failed: 0
-```
+## Troubleshooting
 
----
+- **Decoder unavailable.** Install `requirements.txt` into the same virtual environment used to run Streamlit, then restart the app.
+- **No conversion candidates.** Check the **Inspector** for each instance's status and reason. A supported transfer syntax is only one part of eligibility.
+- **Conversion failed.** The report lists the affected instances. Check the source with a DICOM reader, rescan if it changed, and check that the output folder is writable.
 
-## How it works
-
-```
-Input DICOM
-    ↓
-pydicom.dcmread()
-    ↓
-Inspect TransferSyntaxUID
-    ↓
-[If compressed]
-    ds.decompress()  ← uses pylibjpeg backend
-    ↓
-ds.file_meta.TransferSyntaxUID = ImplicitVRLittleEndian
-    ↓
-ds.save_as(output_path)
-    ↓
-Output DICOM (Eclipse-ready)
-```
-
----
-
-## Roadmap
-
-- [x] v0.1 scaffold
-- [ ] v0.1 — JPEG Lossless / JPEG-LS support, directory mode, basic CLI
-- [ ] v0.2 — JPEG 2000, RLE Lossless
-- [ ] v0.3 — Pre/post-conversion validation (CT pixel array sanity check)
-- [ ] v0.4 — Streamlit web UI for non-developer physicists
-- [ ] v0.5 — Tests against multiple TPS (RayStation, Monaco) to expand "TPS-friendly" output
-
----
-
-## Caveats
-
-- Only handles transfer syntax conversion. Does **not** modify any other DICOM tags — no de-identification, no UID regeneration.
-- Lossless input produces bit-exact lossless output. Lossy compressed input remains lossy after decompression.
-- This tool is **not a medical device** and is **not validated for clinical decision making**. Always verify the converted DICOM imports correctly into your TPS before clinical use.
-- Tested against real-world Siemens, GE, and Philips CT exports. Open an issue if your scanner produces something this tool can't handle.
-
----
-
-## Why this exists
-
-Built by a clinical medical physicist who got tired of re-exporting external CT scans manually. Open-sourced because every radiotherapy clinic in the world has hit this problem at least once.
-
-See also: [dicom-rt-explained](https://github.com/lucasbritocFis/dicom-rt-explained) for a broader introduction to DICOM-RT.
-
----
-
-## License
-
-MIT — see [LICENSE](./LICENSE).
-
-## Author
-
-**Lucas Brito, PhD** — Clinical Medical Physicist and Software Developer.
-[GitHub](https://github.com/lucasbritocFis) · Rio de Janeiro, Brazil
+Distributed under the [MIT License](LICENSE).

@@ -1,50 +1,15 @@
-# Test plan for eclipse-dicom-fix
+# DICOM Preflight v0.1 test plan
 
-## v0.1 acceptance criteria
+Run `python -m pytest -q` from the repository root with `requirements-dev.txt` installed.
 
-A conversion is considered successful when:
+| Check | Expected result |
+| --- | --- |
+| Header inventory | Extensionless Part 10 files are recognized. Native images remain inspectable, and non-DICOM files are reported. |
+| Genuine JPEG Lossless conversion | Synthetic classic CT, MR and PET in .57 and .70 open in Explicit VR Little Endian. Decoded pixels exactly match the generated arrays, including signed and unsigned values. |
+| Metadata verification | SOP UIDs, geometry, rescale values and nested references survive. Deliberately changed geometry or pixels fail verification. |
+| Source and output safety | Source bytes are unchanged. Overlapping destinations, links and stale selections are rejected. Repeated runs get distinct directories. |
+| Failure isolation | Corrupt JPEG frames, shape/process mismatches, missing Pixel Data and missing decoder fail without publishing an output for that instance. Another selected instance can still pass. |
+| UI and reporting | Streamlit scans and converts an eligible selection, shows three comparison images and offers the CSV. Changing the source clears previous results. Re-runs do not create new exports. |
+| Clinical integration | Import testing requires separate access to an authorized nonclinical TPS environment. It is outside the automated suite. |
 
-1. **Output file is valid DICOM** — `pydicom.dcmread()` loads it without error
-2. **Transfer syntax is correctly updated** — `file_meta.TransferSyntaxUID == "1.2.840.10008.1.2"`
-3. **Pixel data is intact** — `numpy.array_equal(input_pixels, output_pixels)` for lossless inputs
-4. **Original DICOM tags are preserved** — no patient info modification, no UID regeneration
-
-## Test cases
-
-### TC-01: JPEG Lossless single file
-- Input: 1 CT slice in JPEG Lossless transfer syntax
-- Expected: 1 output file in Implicit VR Little Endian, pixel array identical
-
-### TC-02: JPEG Lossless full series
-- Input: 200+ slices in JPEG Lossless
-- Expected: all 200+ files converted, directory structure preserved, total time < 10s
-
-### TC-03: Already-compatible files
-- Input: file already in Implicit VR Little Endian
-- Expected: file passed through unchanged (or copied byte-exact)
-
-### TC-04: Non-DICOM file in directory
-- Input: directory with mix of DICOM and non-DICOM (e.g., .txt, .DS_Store)
-- Expected: non-DICOM files skipped silently or reported as skipped
-
-### TC-05: Mixed transfer syntaxes
-- Input: directory with multiple transfer syntaxes mixed
-- Expected: each file converted appropriately based on its source syntax
-
-### TC-06: Corrupt DICOM
-- Input: file that pretends to be DICOM but is corrupted
-- Expected: failure logged in report, other files in directory still processed
-
-### TC-07: Eclipse import validation (manual)
-- Input: TC-01 output
-- Expected: imports cleanly into Eclipse TPS
-
-## Status
-
-- [ ] TC-01
-- [ ] TC-02
-- [ ] TC-03
-- [ ] TC-04
-- [ ] TC-05
-- [ ] TC-06
-- [ ] TC-07 (requires Eclipse access — manual validation)
+`conftest.py` generates test DICOM files and JPEG codestreams with T.81 lossless Huffman coding (SOF3). The synthetic pixels provide a known reference independent of the runtime decoder. The generated instances are minimal test fixtures. They do not establish IOD conformance or clinical suitability.
