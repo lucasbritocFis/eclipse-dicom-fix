@@ -1,5 +1,12 @@
 # DICOM Check
 
+[![tests](https://github.com/lucasbritocFis/eclipse-dicom-fix/actions/workflows/tests.yml/badge.svg)](https://github.com/lucasbritocFis/eclipse-dicom-fix/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**[Try it in your browser →](https://dicom-lossless-check.streamlit.app/)** Use the synthetic CT demo or your own anonymized files.
+
+![DICOM Check finds a JPEG Lossless transfer syntax, converts the image to uncompressed DICOM and verifies that all 16,384 pixels are unchanged](docs/demo.gif)
+
 DICOM Check helps medical physicists investigate DICOM image import failures in radiotherapy workflows, including those that use Eclipse TPS. It inspects how image data is encoded and can create a verified, uncompressed copy of an eligible JPEG Lossless image.
 
 ## The problem it addresses
@@ -63,7 +70,7 @@ python -m pytest -q
 
 Use the active virtual environment, or replace `python` with its Python executable. Tests generate real monochrome JPEG Lossless codestreams from known synthetic arrays. Process 14 (.57) uses predictor 2 and SV1 (.70) uses predictor 1. End-to-end tests cover synthetic classic CT, MR, and PET, signed 12-bit and unsigned 16-bit stored values, metadata preservation, blocked conversions, and the Streamlit workflow. See [the test plan](tests/test_plan.md) for the test boundaries.
 
-Validated with Python 3.12 on Linux using pydicom 3.0.2, NumPy 2.5.5, pylibjpeg 2.1.0, pylibjpeg-libjpeg 2.5.0, and Streamlit 1.68.0. The Windows launcher was supplied for local use. Windows execution and clinical system imports were not tested.
+Validated with Python 3.12 on Linux using pydicom 3.0.2, NumPy 2.5.5, pylibjpeg 2.1.0, pylibjpeg-libjpeg 2.5.0, and Streamlit 1.68.0. GitHub Actions runs the test suite on Linux and Windows for every change. The Windows launcher and clinical system imports have not been tested.
 
 ## Troubleshooting
 
