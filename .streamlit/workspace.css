@@ -1,0 +1,178 @@
+.block-container {
+    max-width: 1248px;
+    padding: 3.15rem 2.5rem 2.5rem;
+}
+
+.workbench-masthead {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .7rem 1.25rem;
+    padding: 0 0 1.15rem;
+    border-bottom: 1px solid #344453;
+}
+
+.workbench-masthead h1 {
+    margin: 0;
+    padding: 0;
+    font-family: system-ui, sans-serif;
+    font-size: clamp(1.85rem, 4vw, 2.65rem);
+    line-height: 1.08;
+    letter-spacing: -.055em;
+}
+
+.workbench-masthead p {
+    margin: .4rem 0 0;
+    color: #a9b8c6;
+    font-size: .91rem;
+}
+
+.workbench-mode {
+    border-left: 2px solid #dfba81;
+    padding-left: .65rem;
+    color: #dbc39f;
+    font-size: .8rem;
+    letter-spacing: .04em;
+}
+
+.workbench-masthead small, .encoding-row dt, .encoding-row code, .workbench-modalities {
+    font-family: "Consolas", "Liberation Mono", monospace;
+}
+
+[data-testid="stTabs"] [role="tablist"] {
+    gap: 1.35rem;
+    border-bottom: 1px solid #283744;
+}
+
+[data-testid="stTabs"] [role="tab"] {
+    padding-inline: .1rem;
+    font-weight: 600;
+}
+
+[data-testid="stTabs"] [role="tabpanel"] {
+    padding-top: .35rem;
+}
+
+.st-key-image_panel, .st-key-conversion_panel {
+    padding: 1.15rem;
+    border: 1px solid #2e3e4e;
+    border-radius: 5px;
+    background: #14212d;
+}
+
+.st-key-image_panel h2, .st-key-conversion_panel h2 {
+    font-size: 1.18rem;
+    padding: 0;
+    letter-spacing: -.02em;
+}
+
+.st-key-source_preview {
+    border: 1px solid #283744;
+    border-radius: 3px;
+    padding: .75rem;
+    background: #070c12;
+}
+
+.st-key-source_preview[data-testid="stVerticalBlock"] {
+    align-items: center;
+}
+
+.st-key-source_preview [data-testid="stImage"] img {
+    max-height: 420px;
+    object-fit: contain;
+}
+
+.st-key-image_panel [data-testid="stCaptionContainer"] {
+    color: #aab9c7;
+}
+
+.st-key-image_panel figure {
+    margin: 0;
+}
+
+.st-key-image_panel [data-testid="stImage"] img {
+    border-radius: 2px;
+    background: #070c12;
+}
+
+[data-testid="stHtml"] .encoding-row {
+    margin: 0;
+    padding: .65rem 0 .8rem;
+    border-top: 1px solid #344453;
+}
+
+.encoding-row dt {
+    font-size: .73rem;
+    color: #a9b8c6;
+}
+
+.encoding-row dd {
+    margin: .25rem 0 0;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.encoding-row code {
+    display: block;
+    margin-top: .1rem;
+    background: none;
+    color: #aabccf;
+    font-size: .77rem;
+    overflow-wrap: anywhere;
+    padding: 0;
+}
+
+.workbench-modalities {
+    color: #a9b8c6;
+    font-size: .8rem;
+}
+
+.st-key-convert_button button[kind="primary"],
+.st-key-scan_button button[kind="primary"] {
+    background: #dfba81;
+    border-color: #dfba81;
+    color: #202116;
+    font-weight: 650;
+}
+
+.st-key-convert_button button[kind="primary"]:hover:not(:disabled),
+.st-key-scan_button button[kind="primary"]:hover:not(:disabled) {
+    background: #f0cc96;
+    border-color: #f0cc96;
+    color: #202116;
+}
+
+.st-key-conversion_panel [data-testid="stDownloadButton"] button {
+    justify-content: flex-start;
+}
+
+[data-testid="stMetric"] {
+    padding: .6rem .75rem;
+    background: #0e1822;
+    border-color: #2e3e4e;
+    border-radius: 3px;
+}
+
+[data-testid="stMetricValue"] {
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 700px) {
+    .block-container { padding: 2.6rem 1rem 1.75rem; }
+    .st-key-image_panel, .st-key-conversion_panel { padding: .85rem; }
+    .st-key-source_preview [data-testid="stImage"] img { max-height: 230px; }
+}
+
+@media (max-width: 640px) {
+    .st-key-workbench_columns [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+        min-width: 0;
+        flex-basis: 100%;
+        width: 100%;
+    }
+
+    .st-key-comparison [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+        flex-basis: 100%;
+        width: 100%;
+    }
+}

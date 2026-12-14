@@ -28,7 +28,7 @@ def test_streamlit_scan_convert_view_and_clear(tmp_path, make_dicom, monkeypatch
     assert not destination.exists()
     app.button(key="convert_button").click().run()
     assert not app.exception
-    assert [metric.value for metric in app.metric][-3:] == ["0", "0", "0"]
+    assert [metric.value for metric in app.tabs[0].metric] == ["0", "0", "0"]
     assert len(app.get("image") or app.get("imgs")) == 3
     assert len(app.get("download_button")) == 1
     assert len(list(destination.glob("*/verification.csv"))) == 1
@@ -45,11 +45,13 @@ def test_streamlit_scan_convert_view_and_clear(tmp_path, make_dicom, monkeypatch
 def test_hosted_demo_converts_without_exposing_folders(monkeypatch):
     monkeypatch.delenv("DICOM_PREFLIGHT_LOCAL", raising=False)
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
-    app.button(key="demo_button").click().run()
-    assert not app.exception and not app.text_input
+    assert not app.exception and not app.warning and not app.text_input
+    assert "run" not in app.session_state
+    assert len(app.get("image") or app.get("imgs")) == 1
     assert app.button(key="convert_button").disabled is False
 
     app.button(key="convert_button").click().run()
     assert not app.exception
-    assert [metric.value for metric in app.metric][-3:] == ["0", "0", "0"]
+    assert [metric.value for metric in app.tabs[0].metric] == ["0", "0", "0"]
+    assert len(app.get("image") or app.get("imgs")) == 3
     assert len(app.get("download_button")) == 2

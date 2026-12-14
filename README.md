@@ -1,12 +1,12 @@
-# DICOM Preflight
+# DICOM Check
 
-DICOM Preflight is a local Streamlit tool for inspecting DICOM folders and verifying JPEG Lossless decompression before interoperability testing.
+DICOM Check is a Streamlit tool for inspecting DICOM folders and verifying JPEG Lossless decompression before interoperability testing.
 
 **v0.1 is a research prototype. Clinical validation and Eclipse TPS import testing are outside this release.**
 
 ## Online demo
 
-The hosted app includes a synthetic CT image encoded as JPEG Lossless .70. Select **Load synthetic demo**, open **Convert & Verify**, then run the conversion. The viewer and the downloadable DICOM and CSV use the actual conversion result. Hosted mode restricts file access to the bundled example and its temporary results.
+The hosted app opens with a synthetic CT image encoded as JPEG Lossless .70. Select **Convert & verify** to see the original, the converted image, and the difference map in the workspace. The viewer and the downloadable DICOM and CSV use the actual conversion result. Hosted mode restricts file access to the bundled example and its temporary results.
 
 For Streamlit Community Cloud, use `app.py` as the entry point and select Python 3.12. The app reads `requirements.txt` on startup. To deploy privately, use the visibility settings in Streamlit Community Cloud before inviting viewers.
 
@@ -27,9 +27,9 @@ Open the address printed by Streamlit. The local address is `http://127.0.0.1:85
 ## Workflow
 
 1. Enter a **Source folder** and select **Scan folder**. The inventory reads DICOM Part 10 headers recursively, including files without extensions. Links and filesystem junctions inside the source tree are excluded.
-2. Open **Inspector** to check modality, the SOP Class, the Transfer Syntax UID, compression, lossy history, and the reason for an instance's status. Files without a Part 10 header are flagged for review.
-3. In **Convert & Verify**, enter a separate output folder and select eligible instances. Each run creates a new `preflight-…` folder. Verified copies appear under `dicom/`, retaining their source-relative names and directories. A run can contain part of a series.
-4. Open **Viewer** to compare the original, converted image, and absolute difference map. Both grayscale images use the same display range. Black in the difference map means zero change. The displayed error metrics use stored integer values before any display scaling.
+2. Open **Inventory** to check modality, the SOP Class, the Transfer Syntax UID, compression, lossy history, and the reason for an instance's status. Files without a Part 10 header are flagged for review.
+3. In **Workspace**, enter a separate output folder, select eligible instances and click **Convert & verify**. Each run creates a new `preflight-…` folder. Verified copies appear under `dicom/`, retaining their source-relative names and directories. A run can contain part of a series.
+4. Compare the original, converted image, and absolute difference map in **Image review**. Both grayscale images use the same display range. Black in the difference map means zero change. The displayed error metrics use stored integer values before any display scaling.
 5. Download **verification.csv** or find it in the run folder. It records per-instance results, technical UIDs, pixel and metadata checks, error metrics, sizes, and elapsed time. The CSV omits source paths, filenames, patient identifiers, and instance UIDs.
 
 ## Conversion scope
@@ -60,7 +60,7 @@ Validated with Python 3.12 on Linux using pydicom 3.0.2, NumPy 2.5.5, pylibjpeg 
 ## Troubleshooting
 
 - **Decoder unavailable.** Install `requirements.txt` into the same virtual environment used to run Streamlit, then restart the app.
-- **No conversion candidates.** Check the **Inspector** for each instance's status and reason. A supported transfer syntax is only one part of eligibility.
+- **No conversion candidates.** Check the **Inventory** for each instance's status and reason. A supported transfer syntax is only one part of eligibility.
 - **Conversion failed.** The report lists the affected instances. Check the source with a DICOM reader, rescan if it changed, and check that the output folder is writable.
 
 Distributed under the [MIT License](LICENSE).

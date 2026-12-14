@@ -1,12 +1,15 @@
-"""Streamlit interface for the local workspace and hosted synthetic demo."""
+"""Streamlit workspace for DICOM inspection and verified conversion."""
 
 import os
 from collections import Counter
+from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 import streamlit as st
+from pydicom import dcmread
+from pydicom.pixels import pixel_array
 
 from eclipse_dicom_fix import (
     ELIGIBLE,
@@ -22,40 +25,15 @@ from eclipse_dicom_fix import (
     viewer_pixels,
 )
 
-st.set_page_config(page_title="DICOM Preflight", page_icon=":material/monitor_heart:", layout="wide")
+ROOT = Path(__file__).resolve().parent
+DEMO_SOURCE = ROOT / "examples" / "demo"
 LOCAL_MODE = os.environ.get("DICOM_PREFLIGHT_LOCAL") == "1" and st.get_option("server.address") in (
     "127.0.0.1", "::1", "localhost",
 )
-DEMO_SOURCE = Path(__file__).resolve().parent / "examples" / "demo"
 
-st.html("""
-<style>
-    .block-container { max-width: 1360px; padding-top: 3.8rem; padding-bottom: 3rem; }
-    .preflight-header {
-        padding: clamp(1.25rem, 3vw, 2.4rem);
-        margin-bottom: 1.3rem;
-        border: 1px solid #2A4363;
-        border-radius: 16px;
-        background: radial-gradient(ellipse at 91% 10%, #1C4370, transparent 58%), #101F35;
-    }
-    .preflight-header h1 {
-        padding: 0; margin: 0 0 .45rem; letter-spacing: -.04em;
-        font-size: clamp(2rem, 5vw, 3.05rem);
-    }
-    .preflight-header p { color: #BECEE5; margin: 0; max-width: 60ch; }
-    .preflight-header small { display: block; color: #A6BBDA; margin-top: .8rem; }
-    [data-testid="stMetric"] {
-        background: #101D31; border-color: #263954; border-radius: 12px;
-    }
-    [data-testid="stSidebar"] { border-right: 1px solid #263954; }
-    [data-testid="stImage"] img { border: 1px solid #263954; border-radius: 8px; }
-</style>
-<section class="preflight-header" aria-label="DICOM Preflight">
-    <h1>DICOM Preflight</h1>
-    <p>Inspect transfer syntaxes, convert JPEG Lossless images, and verify the pixels before downstream use.</p>
-    <small>v0.1 · Research prototype · Clinical validation pending</small>
-</section>
-""")
+st.set_page_config(page_title="DICOM Check", page_icon=":material/frame_inspect:", layout="wide")
+stylesheet = (ROOT / ".streamlit" / "workspace.css").read_text(encoding="utf-8")
+st.html(f"<style>{stylesheet}</style>")
 
 
 def clear_scan():
@@ -68,27 +46,38 @@ def codec_status():
     return decoder_status()
 
 
-def inspection_rows(records):
-    return [
-        {
-            "Instance": r.label,
-            "Modality": r.modality or "—",
-            "SOP Class": r.sop_class or "—",
-            "Transfer Syntax": r.syntax or "—",
-            "Compression": r.compression,
-            "Lossy history": r.lossy_history,
-            "Status": r.status,
-        }
-        for r in records
-    ]
+@st.cache_data(show_spinner=False)
+def demo_scan():
+    return scan_folder(DEMO_SOURCE)
+
+
+@st.cache_data(show_spinner=False)
+def demo_image(relative_path):
+    ds = dcmread(DEMO_SOURCE / relative_path)
+    return pixel_array(ds, raw=True, decoding_plugin="pylibjpeg"), str(ds.PhotometricInterpretation)
+
+
+def scan_controls():
+    field, action = st.columns([4, 1], vertical_alignment="bottom")
+    source = field.text_input(
+        "Source folder", key="source_path", on_change=clear_scan, placeholder="Enter a local folder path",
+        help="The path must be on the computer running Streamlit.",
+    ).strip()
+    if action.button("Scan folder", key="scan_button", type="primary", width="stretch", disabled=not source):
+        clear_scan()
+        with st.spinner("Reading DICOM headers…"):
+            try:
+                st.session_state.scan = scan_folder(source)
+            except (PreflightError, OSError, RuntimeError) as exc:
+                st.error(str(exc) if isinstance(exc, PreflightError) else "The source path could not be resolved.")
+    return st.session_state.get("scan")
 
 
 def show_inventory(scan):
-    st.subheader("Folder inventory")
     records = scan.records
-    for column, label, value in zip(
+    for column, label, count in zip(
         st.columns(4),
-        ("Files scanned", "Readable DICOM", "Conversion candidates", "Review or unreadable"),
+        ("Scanned", "DICOM files", "Eligible", "Review or unreadable"),
         (
             len(records),
             sum(r.status != UNREADABLE for r in records),
@@ -96,42 +85,36 @@ def show_inventory(scan):
             sum(r.status in (REVIEW, UNREADABLE) for r in records),
         ),
     ):
-        column.metric(label, value, border=True)
+        column.metric(label, count, border=True)
     if scan.inaccessible_folders:
         st.warning(f"{scan.inaccessible_folders} folder(s) could not be read. The inventory may be incomplete.")
     if not records:
         st.info("The selected folder contains no regular files to inspect.")
         return
-    counts = Counter(r.syntax for r in records if r.syntax)
-    if counts:
-        st.subheader("Transfer syntax distribution")
-        st.dataframe(
-            [{"Transfer Syntax": name, "Instances": count} for name, count in counts.most_common()],
-            hide_index=True,
-            width="stretch",
-        )
 
-
-def show_inspector(scan):
-    st.subheader("Inspect instances")
-    if not scan.records:
-        st.info("Scan a folder with files to inspect their DICOM headers.")
-        return
     left, right = st.columns(2)
-    statuses = sorted({r.status for r in scan.records})
-    modalities = sorted({r.modality for r in scan.records if r.modality})
-    status = left.selectbox("Status", ["All statuses", *statuses])
-    modality = right.selectbox("Modality", ["All modalities", *modalities])
-    records = {
-        r.label: r for r in scan.records
+    status = left.selectbox("Status", ["All statuses", *sorted({r.status for r in records})])
+    modality = right.selectbox("Modality", ["All modalities", *sorted({r.modality for r in records if r.modality})])
+    selected = {
+        r.label: r for r in records
         if status in ("All statuses", r.status) and modality in ("All modalities", r.modality)
     }
-    if not records:
+    if not selected:
         st.info("No files match these filters.")
         return
-    st.dataframe(inspection_rows(records.values()), hide_index=True, width="stretch")
-    label = st.selectbox("Instance details", list(records), key="inspected_instance")
-    record = records[label]
+    st.dataframe(
+        [
+            {
+                "Instance": r.label, "Modality": r.modality or "—", "SOP Class": r.sop_class or "—",
+                "Transfer syntax": r.syntax or "—", "Compression": r.compression,
+                "Lossy history": r.lossy_history, "Status": r.status,
+            }
+            for r in selected.values()
+        ],
+        hide_index=True,
+        width="stretch",
+    )
+    record = selected[st.selectbox("Instance details", list(selected), key="inspected_instance")]
     st.caption(f"{record.status} · {record.detail}")
     st.dataframe(
         [
@@ -142,15 +125,29 @@ def show_inspector(scan):
         hide_index=True,
         width="stretch",
     )
+    counts = Counter(r.syntax for r in records if r.syntax)
+    if counts:
+        with st.expander("Transfer syntax distribution"):
+            st.dataframe(
+                [{"Transfer syntax": name, "Instances": count} for name, count in counts.most_common()],
+                hide_index=True,
+                width="stretch",
+            )
+
+
+def show_encoding(label, name, detail):
+    st.html(
+        '<dl class="encoding-row">'
+        f"<dt>{escape(label)}</dt><dd>{escape(name)}<code>{escape(detail)}</code></dd>"
+        "</dl>"
+    )
 
 
 def show_conversion(scan, codecs):
-    st.subheader("Convert & verify")
-    st.caption("Output encoding: Explicit VR Little Endian (1.2.840.10008.1.2.1). Each run creates a new folder.")
+    st.subheader("Conversion")
     eligible = [r.label for r in scan.records if r.status == ELIGIBLE and codecs.get(r.syntax_uid)]
     valid_output = True
     if LOCAL_MODE:
-        st.caption("Choose individual instances. The output may contain only part of a study or series.")
         destination = st.text_input("Output folder", key="output_path", placeholder="Choose a folder outside the source tree")
         try:
             output_folder(scan.source, destination)
@@ -158,14 +155,24 @@ def show_conversion(scan, codecs):
             valid_output = False
             if destination.strip():
                 st.warning(str(exc) if isinstance(exc, PreflightError) else "The output path could not be resolved.")
+        selected = st.multiselect("Instances to convert", eligible, key="selection")
+        st.caption("The output contains the selected instances.")
     else:
         if "demo_workspace" not in st.session_state:
             st.session_state.demo_workspace = TemporaryDirectory(prefix="dicom-preflight-demo-")
         destination = st.session_state.demo_workspace.name
-    selected = st.multiselect("Instances to convert", eligible, default=[] if LOCAL_MODE else eligible, key="selection")
+        selected = eligible
+        record = scan.records[0] if scan.records else None
+        if record:
+            show_encoding("SOURCE ENCODING", f"JPEG Lossless (.{record.syntax_uid.rsplit('.', 1)[-1]})", record.syntax_uid)
+
+    show_encoding("TARGET ENCODING", "Explicit VR Little Endian", "1.2.840.10008.1.2.1 · Uncompressed")
     if not eligible:
-        st.info("There are no eligible instances with an available decoder in this inventory.")
-    if st.button("Convert & verify", key="convert_button", type="primary", disabled=not (selected and valid_output)):
+        st.info("There are no eligible instances with an available decoder.")
+    if st.button(
+        "Convert & verify", key="convert_button", type="primary", width="stretch",
+        disabled=not (selected and valid_output),
+    ):
         st.session_state.pop("run", None)
         st.session_state.pop("viewer_instance", None)
         progress = st.progress(0, text="Rechecking source files…")
@@ -181,40 +188,82 @@ def show_conversion(scan, codecs):
             progress.empty()
 
     if "run" in st.session_state:
-        run = st.session_state.run
-        verified = sum(r.status == VERIFIED for r in run.results)
-        st.write(f"**{verified} verified · {len(run.results) - verified} failed**")
-        if LOCAL_MODE:
-            st.text(str(run.folder))
+        show_report(st.session_state.run)
+    else:
+        st.caption("Verification checks stored pixels and DICOM metadata.")
+
+
+def show_report(run):
+    verified = sum(r.status == VERIFIED for r in run.results)
+    if verified and verified == len(run.results):
+        st.success(f"{verified} verified · Pixels and metadata match")
+    else:
+        st.warning(f"{verified} verified · {len(run.results) - verified} failed")
+    if LOCAL_MODE:
+        st.text(str(run.folder))
         st.dataframe(
             [{"Instance": r.record.label, "Status": r.status, "Verification": r.detail} for r in run.results],
             hide_index=True,
             width="stretch",
         )
-        if not run.report_saved:
-            st.warning("The report could not be written to the output folder. Download a copy below.")
-        st.download_button(
-            "Download verification CSV", verification_csv(run.results),
-            file_name="verification.csv", mime="text/csv", on_click="ignore",
-        )
-        if not LOCAL_MODE:
-            for result in run.results:
-                if result.output:
-                    st.download_button(
-                        "Download converted DICOM", result.output.read_bytes(),
-                        file_name=result.output.name, mime="application/dicom", on_click="ignore",
-                    )
+    elif not verified:
+        for result in run.results:
+            st.caption(result.detail)
+    if not run.report_saved:
+        st.warning("The report could not be written to the output folder. Download a copy below.")
+    st.download_button(
+        "Download verification CSV", verification_csv(run.results),
+        file_name="verification.csv", mime="text/csv", on_click="ignore", width="stretch",
+    )
+    if not LOCAL_MODE:
+        for result in run.results:
+            if result.output:
+                st.download_button(
+                    "Download converted DICOM", result.output.read_bytes(),
+                    file_name=result.output.name, mime="application/dicom", on_click="ignore", width="stretch",
+                )
 
 
-def show_viewer(scan):
-    st.subheader("Pixel verification")
+def display_grayscale(array, low, high, photometric):
+    scaled = ((array.astype(np.float32) - low) * (255 / max(high - low, 1))).astype(np.uint8)
+    return 255 - scaled if photometric == "MONOCHROME1" else scaled
+
+
+def enlarge_small_image(image, edge):
+    scale = max(1, edge // max(image.shape[:2]))
+    if scale > 1:
+        return np.repeat(np.repeat(image, scale, axis=0), scale, axis=1)
+    return image
+
+
+def show_image_panel(scan, codecs):
+    st.subheader("Image review")
     run = st.session_state.get("run")
     verified = {r.record.label: r for r in run.results if r.status == VERIFIED} if run else {}
-    if not verified:
-        st.info("Convert an eligible instance to compare the original, output and pixel differences.")
-        return
-    label = st.selectbox("Verified instance", list(verified), key="viewer_instance")
-    result = verified[label]
+    if verified:
+        if len(verified) > 1:
+            label = st.selectbox("Verified instance", list(verified), key="viewer_instance")
+        else:
+            label = next(iter(verified))
+        show_comparison(scan, verified[label])
+    elif not LOCAL_MODE and scan.records and codecs.get(scan.records[0].syntax_uid):
+        record = scan.records[0]
+        try:
+            image, photometric = demo_image(record.relative_path)
+        except Exception:
+            st.warning("The synthetic source image could not be decoded.")
+            return
+        with st.container(key="source_preview"):
+            st.image(
+                enlarge_small_image(display_grayscale(image, int(image.min()), int(image.max()), photometric), 384),
+                width=384,
+            )
+        st.caption(f"Original · Synthetic CT · {record.dimensions}")
+    else:
+        st.info("Verified instances appear here after conversion.")
+
+
+def show_comparison(scan, result):
     try:
         before, after, photometric = viewer_pixels(scan, result)
     except PreflightError as exc:
@@ -222,29 +271,19 @@ def show_viewer(scan):
         return
 
     low, high = min(int(before.min()), int(after.min())), max(int(before.max()), int(after.max()))
-
-    def display(array):
-        scaled = ((array.astype(np.float32) - low) * (255 / max(high - low, 1))).astype(np.uint8)
-        return 255 - scaled if photometric == "MONOCHROME1" else scaled
-
     difference = np.abs(before.astype(np.int32) - after.astype(np.int32))
     peak = int(difference.max())
     relative = difference.astype(np.float32) / max(peak, 1)
     heatmap = np.stack((255 * relative, 145 * relative, 48 * relative), axis=-1).astype(np.uint8)
-    scale = max(1, 256 // max(before.shape))
-    for column, heading, image in zip(
-        st.columns(3), ("Original", "Converted", "Absolute difference"),
-        (display(before), display(after), heatmap),
-    ):
-        with column:
-            st.markdown(f"**{heading}**")
-            if scale > 1:
-                image = np.repeat(np.repeat(image, scale, axis=0), scale, axis=1)
-            st.image(image, width="stretch")
-    st.caption(
-        f"Shared grayscale range: {low} to {high} stored units. "
-        "Black in the difference map indicates zero change."
-    )
+    with st.container(key="comparison"):
+        for column, heading, image in zip(
+            st.columns(3), ("Original", "Converted", "Difference"),
+            (display_grayscale(before, low, high, photometric), display_grayscale(after, low, high, photometric), heatmap),
+        ):
+            with column:
+                st.markdown(f"**{heading}**")
+                st.image(enlarge_small_image(image, 256), width="stretch")
+    st.caption(f"{result.record.label} · Shared grayscale range {low} to {high} · Black indicates zero difference.")
     metrics = result.metrics
     for column, heading, value in zip(
         st.columns(3), ("Changed pixels", "Mean absolute error", "Maximum absolute error"),
@@ -253,60 +292,38 @@ def show_viewer(scan):
         column.metric(heading, value, border=True)
 
 
-with st.sidebar:
-    st.header("Workspace")
-    if LOCAL_MODE:
-        source = st.text_input(
-            "Source folder", key="source_path", on_change=clear_scan, placeholder="Enter a local folder path",
-            help="The path must be on the computer running Streamlit.",
-        ).strip()
-        scan_clicked = st.button(
-            "Scan folder", key="scan_button", type="primary", width="stretch", disabled=not source,
-        )
+mode_label = "Local workspace" if LOCAL_MODE else "Synthetic demo"
+st.html(f"""
+<header class="workbench-masthead">
+    <div>
+        <h1>DICOM Check</h1>
+        <p>JPEG Lossless conversion and pixel verification</p>
+    </div>
+    <small class="workbench-mode">{mode_label}</small>
+</header>
+""")
+
+codecs = codec_status()
+if not all(codecs.values()):
+    unavailable = ", ".join(f".{uid.rsplit('.', 1)[-1]}" for uid, ready in codecs.items() if not ready)
+    st.warning(f"JPEG Lossless decoder unavailable for {unavailable}. Install pylibjpeg and pylibjpeg-libjpeg.")
+
+scan = scan_controls() if LOCAL_MODE else demo_scan()
+workspace, inventory = st.tabs(["Workspace", "Inventory"])
+with workspace:
+    if scan is None:
+        st.info("Scan a local DICOM folder to begin. Supported inputs include single-frame JPEG Lossless CT, MR and PET.")
     else:
-        source = DEMO_SOURCE
-        scan_clicked = st.button("Load synthetic demo", key="demo_button", type="primary", width="stretch")
-        st.caption("This hosted workspace uses a bundled synthetic CT image.")
-    st.divider()
-    st.subheader("JPEG Lossless decoder")
-    codecs = codec_status()
-    for syntax, ready in codecs.items():
-        st.caption(f"Process 14 (.{syntax.rsplit('.', 1)[-1]}) · {'Available' if ready else 'Unavailable'}")
-    if not all(codecs.values()):
-        st.warning("Install pylibjpeg and pylibjpeg-libjpeg, then restart the app.")
-    st.divider()
-    if LOCAL_MODE:
-        st.caption("Files stay on the computer running Streamlit. Converted DICOMs retain source identifiers.")
-
-if scan_clicked:
-    clear_scan()
-    with st.spinner("Reading DICOM headers…"):
-        try:
-            st.session_state.scan = scan_folder(source)
-        except (PreflightError, OSError, RuntimeError) as exc:
-            st.error(str(exc) if isinstance(exc, PreflightError) else "The source path could not be resolved.")
-
-scan = st.session_state.get("scan")
-overview, inspector, conversion, viewer = st.tabs(["Overview", "Inspector", "Convert & Verify", "Viewer"])
-if scan is None:
-    with overview:
-        with st.container(border=True):
-            if LOCAL_MODE:
-                st.subheader("Scan a DICOM folder")
-                st.write("Enter a source folder in the sidebar. The scan reads headers in that folder and its subfolders.")
-            else:
-                st.subheader("Try the synthetic CT example")
-                st.write("Load the example from the sidebar, then open Convert & Verify to run the JPEG Lossless check.")
-            st.caption("Supported conversion: classic, single-frame monochrome CT, MR and PET in JPEG Lossless .57 or .70.")
-    for tab in (inspector, conversion, viewer):
-        with tab:
-            st.info("Scan a source folder to continue.")
-else:
-    with overview:
+        with st.container(key="workbench_columns"):
+            images, conversion = st.columns([1.55, 1], gap="medium")
+        with conversion, st.container(key="conversion_panel"):
+            show_conversion(scan, codecs)
+        with images, st.container(key="image_panel"):
+            show_image_panel(scan, codecs)
+with inventory:
+    if scan is None:
+        st.info("Scan a folder to inspect its DICOM headers.")
+    else:
         show_inventory(scan)
-    with inspector:
-        show_inspector(scan)
-    with conversion:
-        show_conversion(scan, codecs)
-    with viewer:
-        show_viewer(scan)
+
+st.caption("Research prototype · Eclipse import untested")
