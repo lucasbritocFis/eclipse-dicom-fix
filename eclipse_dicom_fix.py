@@ -7,10 +7,12 @@ import hashlib
 import io
 import math
 import os
+import re
 import stat
 import tempfile
 import time
 import warnings
+import zipfile
 from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -57,6 +59,8 @@ REVIEW = "Review required"
 UNREADABLE = "Unreadable"
 VERIFIED = "Verified"
 FAILED = "Failed"
+MAX_UPLOAD_FILES = 400
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 
 class PreflightError(ValueError):
@@ -554,3 +558,36 @@ def viewer_pixels(scan: Scan, result: Result) -> tuple[np.ndarray, np.ndarray, s
         raise
     except Exception as exc:
         raise PreflightError("The verified images could not be reopened.") from exc
+
+
+def stage_uploads(files: Iterable[tuple[str, bytes]], folder: Path) -> Path:
+    """Write uploaded files into a new flat folder under numbered, filesystem-safe names."""
+    files = list(files)
+    if not files:
+        raise PreflightError("Select one or more files to upload.")
+    if len(files) > MAX_UPLOAD_FILES:
+        raise PreflightError(f"Upload at most {MAX_UPLOAD_FILES} files at a time.")
+    if sum(len(data) for _, data in files) > MAX_UPLOAD_BYTES:
+        raise PreflightError(f"The upload is too large. The limit is {MAX_UPLOAD_BYTES // 2**20} MB in total.")
+    folder.mkdir(parents=True)
+    for index, (name, data) in enumerate(files, start=1):
+        base = Path(name.replace("\\", "/")).name
+        base = re.sub(r"[^A-Za-z0-9._-]", "_", base)[:100]
+        if base in ("", ".", ".."):
+            base = "upload"
+        (folder / f"{index:04d}_{base}").write_bytes(data)
+    return folder
+
+
+def outputs_zip(results: Iterable[Result]) -> bytes:
+    """Bundle verified outputs, refusing any file that changed after verification."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for result in results:
+            if result.status != VERIFIED or result.output is None:
+                continue
+            data = result.output.read_bytes()
+            if hashlib.sha256(data).hexdigest() != result.output_hash:
+                raise PreflightError("A converted file changed after verification.")
+            archive.writestr(result.record.relative_path.as_posix(), data)
+    return buffer.getvalue()

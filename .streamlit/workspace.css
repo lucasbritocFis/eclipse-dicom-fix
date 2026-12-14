@@ -34,14 +34,14 @@
     font-size: .9rem;
 }
 
-.st-key-demo_intro, .st-key-result_panel, .st-key-scan_panel, .st-key-convert_panel {
+.st-key-demo_intro, .st-key-upload_panel, .st-key-result_panel, .st-key-scan_panel, .st-key-convert_panel {
     background: #ffffff;
     border: 1px solid #d8e2ed;
     border-radius: 12px;
     padding: clamp(1.15rem, 4vw, 2.2rem);
 }
 
-.st-key-demo_intro h2, .st-key-result_panel h2, .st-key-scan_panel h2, .st-key-convert_panel h2 {
+.st-key-demo_intro h2, .st-key-upload_panel h2, .st-key-result_panel h2, .st-key-scan_panel h2, .st-key-convert_panel h2 {
     color: #173b68;
     letter-spacing: -.035em;
     padding: 0;

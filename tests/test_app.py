@@ -66,3 +66,38 @@ def test_hosted_demo_converts_without_exposing_folders(monkeypatch):
     assert not app.exception
     assert "run" not in app.session_state
     assert len(app.get("image") or app.get("imgs")) == 1
+
+
+def test_hosted_upload_requires_consent_then_converts_and_resets(tmp_path, make_dicom, monkeypatch):
+    monkeypatch.delenv("DICOM_PREFLIGHT_LOCAL", raising=False)
+    make_dicom(tmp_path / "one", JPEGLosslessSV1)
+    make_dicom(tmp_path / "two", JPEGLosslessSV1)
+    make_dicom(tmp_path / "native")
+    files = [(name, (tmp_path / name).read_bytes(), "application/dicom") for name in ("one", "two", "native")]
+
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
+    assert not app.exception
+    assert app.file_uploader[0].disabled
+    assert app.button(key="upload_button").disabled
+
+    app.checkbox(key="upload_consent").check().run()
+    assert not app.file_uploader[0].disabled
+    app.file_uploader[0].set_value(files).run()
+    app.button(key="upload_button").click().run()
+    assert not app.exception
+    assert any("3 scanned" in caption.value for caption in app.caption)
+    workspace = Path(app.session_state.upload_workspace.name)
+    assert workspace.is_dir()
+
+    app.button(key="upload_convert").click().run()
+    assert not app.exception
+    assert "All 2 files passed" in app.success[0].value
+    assert len(app.get("image") or app.get("imgs")) == 3
+    labels = [button.label for button in app.get("download_button")]
+    assert labels == ["Download converted files (ZIP)", "Download report (CSV)"]
+
+    next(button for button in app.button if button.label == "Start over").click().run()
+    assert not app.exception
+    assert "upload_scan" not in app.session_state and "run" not in app.session_state
+    assert not workspace.exists()
+    assert app.button(key="convert_button").label == "Try the synthetic CT demo"

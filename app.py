@@ -11,13 +11,17 @@ from pydicom.pixels import pixel_array
 
 from eclipse_dicom_fix import (
     ELIGIBLE,
+    MAX_UPLOAD_BYTES,
+    MAX_UPLOAD_FILES,
     UNREADABLE,
     VERIFIED,
     PreflightError,
     convert_selected,
     decoder_status,
     output_folder,
+    outputs_zip,
     scan_folder,
+    stage_uploads,
     verification_csv,
     viewer_pixels,
 )
@@ -131,6 +135,7 @@ def show_file_details(record):
 
 def run_conversion(scan, selected, destination):
     st.session_state.pop("run", None)
+    st.session_state.pop("run_zip", None)
     st.session_state.pop("viewer_instance", None)
     progress = st.progress(0, text="Checking source files…")
 
@@ -201,6 +206,61 @@ def show_demo_start(scan, codecs):
                 st.warning("The sample is unavailable. Check that the JPEG Lossless decoder is installed.")
 
 
+def reset_hosted():
+    for key in ("run", "upload_scan", "run_zip"):
+        st.session_state.pop(key, None)
+    workspace = st.session_state.pop("upload_workspace", None)
+    if workspace is not None:
+        workspace.cleanup()
+    st.session_state.uploader_round = st.session_state.get("uploader_round", 0) + 1
+
+
+def show_upload_start():
+    with st.container(key="upload_panel"):
+        st.subheader("Check your own files")
+        st.caption(
+            f"Upload up to {MAX_UPLOAD_FILES} DICOM files ({MAX_UPLOAD_BYTES // 2**20} MB in total), such as the slices of one series. "
+            "They are processed in a temporary folder on this server and removed when you select "
+            "Start over or your session ends. For identifiable data, run DICOM Check locally."
+        )
+        consent = st.checkbox(
+            "These files are anonymized and contain no patient-identifiable information.", key="upload_consent",
+        )
+        files = st.file_uploader(
+            "DICOM files", accept_multiple_files=True, disabled=not consent, max_upload_size=50,
+            key=f"uploader_{st.session_state.get('uploader_round', 0)}",
+        )
+        if st.button("Check files", key="upload_button", type="primary", disabled=not (consent and files)):
+            workspace = TemporaryDirectory(prefix="dicom-check-upload-")
+            try:
+                with st.spinner("Reading DICOM headers…"):
+                    source = stage_uploads(((f.name, f.getvalue()) for f in files), Path(workspace.name) / "source")
+                    scan = scan_folder(source)
+            except (PreflightError, OSError) as exc:
+                workspace.cleanup()
+                st.error(str(exc) if isinstance(exc, PreflightError) else "The uploaded files could not be saved.")
+                return
+            st.session_state.upload_workspace = workspace
+            st.session_state.upload_scan = scan
+            st.rerun()
+
+
+def show_upload_inventory(scan, codecs):
+    eligible = [r.label for r in scan.records if r.status == ELIGIBLE and codecs.get(r.syntax_uid)]
+    with st.container(key="upload_panel"):
+        st.subheader("Your files")
+        if eligible:
+            st.caption(f"{len(eligible)} ready to convert · Output format: Explicit VR Little Endian")
+            if st.button(f"Convert & verify {len(eligible)} file(s)", key="upload_convert", type="primary"):
+                run_conversion(scan, eligible, Path(st.session_state.upload_workspace.name) / "output")
+                if "run" in st.session_state:
+                    st.rerun()
+        else:
+            st.info("None of these files can be converted. The table shows each file's encoding and the reason.")
+        show_inventory(scan)
+        st.button("Start over", key="upload_reset", on_click=reset_hosted)
+
+
 def show_results(scan, run):
     verified = {r.record.label: r for r in run.results if r.status == VERIFIED}
     failures = [r for r in run.results if r.status != VERIFIED]
@@ -234,7 +294,20 @@ def show_results(scan, run):
             st.warning("The report could not be written to the output folder. Download a copy below.")
 
         with st.container(horizontal=True, gap="small"):
-            if not LOCAL_MODE and verified and result.output:
+            if not LOCAL_MODE and len(verified) > 1:
+                if "run_zip" not in st.session_state:
+                    try:
+                        st.session_state.run_zip = outputs_zip(run.results)
+                    except (PreflightError, OSError):
+                        st.session_state.run_zip = None
+                if st.session_state.run_zip:
+                    st.download_button(
+                        "Download converted files (ZIP)", st.session_state.run_zip, file_name="dicom-check.zip",
+                        mime="application/zip", type="primary", on_click="ignore",
+                    )
+                else:
+                    st.warning("The converted files could not be packaged. Start over and try again.")
+            elif not LOCAL_MODE and verified and result.output:
                 st.download_button(
                     "Download DICOM", result.output.read_bytes(), file_name=result.output.name,
                     mime="application/dicom", type="primary", on_click="ignore",
@@ -244,7 +317,7 @@ def show_results(scan, run):
                 file_name="verification.csv", mime="text/csv", on_click="ignore",
             )
             if not LOCAL_MODE:
-                st.button("Start over", on_click=lambda: st.session_state.pop("run", None))
+                st.button("Start over", on_click=reset_hosted)
 
 
 def grayscale(array, low, high, photometric):
@@ -285,7 +358,7 @@ def show_comparison(scan, result):
         st.write(f"Maximum absolute error: {metrics.max_absolute_error}")
 
 
-mode_label = "Local processing" if LOCAL_MODE else "Online demo · Synthetic data"
+mode_label = "Local processing" if LOCAL_MODE else "Online · Anonymized data only"
 st.html(f"""
 <header class="dicom-masthead">
     <div>
@@ -310,15 +383,20 @@ if LOCAL_MODE:
         with st.expander("File details"):
             show_inventory(scan)
 else:
-    scan = demo_scan()
+    upload_scan = st.session_state.get("upload_scan")
+    scan = upload_scan or demo_scan()
     if "run" in st.session_state:
         show_results(scan, st.session_state.run)
+    elif upload_scan is not None:
+        show_upload_inventory(upload_scan, codecs)
     else:
         show_demo_start(scan, codecs)
-    if scan.records:
+    if upload_scan is None and scan.records:
         with st.expander("File details"):
             show_file_details(scan.records[0])
             st.caption("Output format: Explicit VR Little Endian (1.2.840.10008.1.2.1)")
+    if upload_scan is None and "run" not in st.session_state:
+        show_upload_start()
 
 with st.container(key="project_info"):
     if not LOCAL_MODE:

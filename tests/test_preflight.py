@@ -220,3 +220,49 @@ def test_viewer_rejects_changed_output(tmp_path, make_dicom):
     result.output.write_bytes(b"changed")
     with pytest.raises(PreflightError, match="changed after verification"):
         viewer_pixels(scan, result)
+
+
+def test_stage_uploads_writes_safe_unique_names(tmp_path):
+    from eclipse_dicom_fix import stage_uploads
+
+    folder = tmp_path / "uploads"
+    stage_uploads([("../../evil.dcm", b"a"), ("C:\\x\\slice:1.dcm", b"b"), ("slice:1.dcm", b"c"), ("", b"d")], folder)
+    names = sorted(path.name for path in folder.iterdir())
+    assert names == ["0001_evil.dcm", "0002_slice_1.dcm", "0003_slice_1.dcm", "0004_upload"]
+    assert (folder / "0003_slice_1.dcm").read_bytes() == b"c"
+    assert not (tmp_path / "evil.dcm").exists()
+
+
+def test_stage_uploads_rejects_empty_and_oversized_batches(tmp_path, monkeypatch):
+    import eclipse_dicom_fix
+    from eclipse_dicom_fix import stage_uploads
+
+    with pytest.raises(PreflightError, match="Select"):
+        stage_uploads([], tmp_path / "none")
+    monkeypatch.setattr(eclipse_dicom_fix, "MAX_UPLOAD_FILES", 2)
+    with pytest.raises(PreflightError, match="at most 2"):
+        stage_uploads([("a", b"1"), ("b", b"2"), ("c", b"3")], tmp_path / "many")
+    monkeypatch.setattr(eclipse_dicom_fix, "MAX_UPLOAD_BYTES", 3)
+    with pytest.raises(PreflightError, match="too large"):
+        stage_uploads([("a", b"12"), ("b", b"34")], tmp_path / "big")
+    assert not (tmp_path / "many").exists() and not (tmp_path / "big").exists()
+
+
+def test_outputs_zip_contains_only_verified_outputs(tmp_path, make_dicom):
+    import zipfile
+    from eclipse_dicom_fix import outputs_zip
+
+    source = tmp_path / "source"
+    make_dicom(source / "a", JPEGLosslessSV1)
+    make_dicom(source / "nested" / "b", JPEGLossless)
+    make_dicom(source / "native", ExplicitVRLittleEndian)
+    scan = scan_folder(source)
+    run = convert_selected(scan, [r.label for r in scan.records if r.status == ELIGIBLE], tmp_path / "out")
+    archive = zipfile.ZipFile(io.BytesIO(outputs_zip(run.results)))
+    assert sorted(archive.namelist()) == ["a", "nested/b"]
+    verified = next(r for r in run.results if r.record.relative_path.name == "a")
+    assert archive.read("a") == verified.output.read_bytes()
+
+    verified.output.write_bytes(b"tampered")
+    with pytest.raises(PreflightError, match="changed after verification"):
+        outputs_zip(run.results)
