@@ -12,7 +12,7 @@ When a CT series opens in a DICOM viewer and fails to import into a treatment pl
 
 ## Online demo
 
-The hosted app opens with a synthetic CT image encoded as JPEG Lossless .70. Select **Try the synthetic CT demo** to see the original, the converted image, and the difference map. Download the converted DICOM and CSV report from the result, or open **File details** to inspect the source encoding. Hosted mode restricts file access to the bundled example and its temporary results.
+Try it at **https://dicom-lossless-check.streamlit.app/**. The hosted app opens with a synthetic CT image encoded as JPEG Lossless .70. Select **Try the synthetic CT demo** to see the original, the converted image, and the difference map. Download the converted DICOM and CSV report from the result, or open **File details** to inspect the source encoding. Hosted mode restricts file access to the bundled example and its temporary results.
 
 For Streamlit Community Cloud, use `app.py` as the entry point and select Python 3.12. The app reads `requirements.txt` on startup. To deploy privately, use the visibility settings in Streamlit Community Cloud before inviting viewers.
 

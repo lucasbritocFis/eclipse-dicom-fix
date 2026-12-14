@@ -1,4 +1,4 @@
-# DICOM Preflight v0.1 test plan
+# DICOM Check v0.1 test plan
 
 Run `python -m pytest -q` from the repository root with `requirements-dev.txt` installed.
 

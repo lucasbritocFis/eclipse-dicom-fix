@@ -217,5 +217,5 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# DICOM Preflight conversion runs
+# DICOM Check conversion runs
 preflight-*/

@@ -24,7 +24,7 @@ from eclipse_dicom_fix import (
 
 ROOT = Path(__file__).resolve().parent
 DEMO_SOURCE = ROOT / "examples" / "demo"
-PROJECT_URL = "https://github.com/lucasbritocFis/eclipse-dicom-fix/tree/dicom-preflight-online"
+PROJECT_URL = "https://github.com/lucasbritocFis/eclipse-dicom-fix"
 LOCAL_MODE = os.environ.get("DICOM_PREFLIGHT_LOCAL") == "1" and st.get_option("server.address") in (
     "127.0.0.1", "::1", "localhost",
 )
