@@ -11,6 +11,7 @@ def test_streamlit_scan_convert_view_and_clear(tmp_path, make_dicom, monkeypatch
     monkeypatch.setattr(st, "get_option", lambda key: "127.0.0.1" if key == "server.address" else get_option(key))
     source = tmp_path / "source"
     make_dicom(source / "slice", JPEGLosslessSV1, PhotometricInterpretation="MONOCHROME1")
+    make_dicom(source / "second", JPEGLosslessSV1)
     destination = tmp_path / "converted"
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
     assert not app.exception
@@ -19,19 +20,23 @@ def test_streamlit_scan_convert_view_and_clear(tmp_path, make_dicom, monkeypatch
     app.text_input(key="source_path").set_value(str(source)).run()
     app.button(key="scan_button").click().run()
     assert not app.exception
-    assert [metric.value for metric in app.metric][:4] == ["1", "1", "1", "0"]
+    assert any("2 scanned" in caption.value for caption in app.caption)
     assert app.button(key="convert_button").disabled
 
-    app.text_input(key="output_path").set_value(str(destination))
-    app.multiselect(key="selection").set_value(["Instance 0001"]).run()
+    app.text_input(key="output_path").set_value(str(destination)).run()
     assert not app.button(key="convert_button").disabled
+    app.checkbox(key="choose_files").check().run()
+    assert app.button(key="convert_button").disabled
+    app.multiselect(key="selection").set_value(["Instance 0002"]).run()
     assert not destination.exists()
     app.button(key="convert_button").click().run()
     assert not app.exception
-    assert [metric.value for metric in app.tabs[0].metric] == ["0", "0", "0"]
+    assert "No pixels changed" in app.success[0].value
+    assert any("Changed pixels: 0" in item.value for item in app.markdown)
     assert len(app.get("image") or app.get("imgs")) == 3
     assert len(app.get("download_button")) == 1
     assert len(list(destination.glob("*/verification.csv"))) == 1
+    assert sorted(path.name for path in destination.glob("*/dicom/*")) == ["slice"]
 
     app.run()
     assert len(list(destination.glob("*/verification.csv"))) == 1
@@ -52,6 +57,12 @@ def test_hosted_demo_converts_without_exposing_folders(monkeypatch):
 
     app.button(key="convert_button").click().run()
     assert not app.exception
-    assert [metric.value for metric in app.tabs[0].metric] == ["0", "0", "0"]
+    assert "No pixels changed" in app.success[0].value
+    assert any("Changed pixels: 0" in item.value for item in app.markdown)
     assert len(app.get("image") or app.get("imgs")) == 3
     assert len(app.get("download_button")) == 2
+
+    next(button for button in app.button if button.label == "Start over").click().run()
+    assert not app.exception
+    assert "run" not in app.session_state
+    assert len(app.get("image") or app.get("imgs")) == 1
