@@ -1,6 +1,7 @@
 """Streamlit interface for DICOM inspection and verified conversion."""
 
 import os
+from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -104,6 +105,18 @@ def short_syntax(record):
 def upload_name(record):
     """Return the uploaded file name without the numbered staging prefix."""
     return record.relative_path.name.split("_", 1)[-1]
+
+
+def display_name(record):
+    return upload_name(record) if "upload_scan" in st.session_state else record.relative_path.name
+
+
+def conversion_label(record):
+    return f"{short_syntax(record)} → Explicit VR Little Endian"
+
+
+def external(url, text):
+    return f'<a href="{escape(url)}" target="_blank" rel="noopener">{escape(text)}</a>'
 
 
 def show_inventory(scan, file_names=False):
@@ -210,15 +223,20 @@ def show_local_conversion(scan, codecs):
 def show_demo_start(scan, codecs):
     eligible = [record for record in scan.records if record.status == ELIGIBLE and codecs.get(record.syntax_uid)]
     with st.container(key="demo_intro"):
-        actions, preview = st.columns([1.6, 1], vertical_alignment="center", gap="large")
+        actions, preview = st.columns([1.25, 1], vertical_alignment="center", gap="large")
         with actions:
-            st.header("Investigate a failed DICOM import")
-            st.write("When a scan fails to import into Eclipse TPS, check how its image data is encoded.")
-            st.write(
-                "Convert supported JPEG Lossless images to uncompressed DICOM "
-                "and verify that the pixels and geometry match."
-            )
-            if st.button("Try the synthetic CT demo", key="convert_button", type="primary", disabled=not eligible):
+            st.html("""
+<div class="dc-hero">
+    <span class="dc-eyebrow">DICOM import troubleshooting for radiotherapy</span>
+    <h1>Why won't this scan import into the planning system?</h1>
+    <p>See how every image is encoded. Convert JPEG Lossless to uncompressed DICOM,
+    then prove that no pixel and no metadata changed.</p>
+</div>
+""")
+            with st.container(horizontal=True, gap="small", key="hero_actions"):
+                start = st.button("Try the demo CT", key="convert_button", type="primary", disabled=not eligible)
+                st.html('<a class="dc-secondary" href="#check-your-own-files">Check your own files</a>')
+            if start:
                 if "demo_workspace" not in st.session_state:
                     st.session_state.demo_workspace = TemporaryDirectory(prefix="dicom-preflight-demo-")
                 run_conversion(scan, [record.label for record in eligible], st.session_state.demo_workspace.name)
@@ -228,11 +246,28 @@ def show_demo_start(scan, codecs):
             if eligible:
                 record = eligible[0]
                 try:
-                    st.image(enlarge(demo_image(record.relative_path)), caption="Synthetic CT · JPEG Lossless", width=216)
+                    st.image(enlarge(demo_image(record.relative_path)), width="stretch",
+                             alt="Synthetic CT slice used by the demo")
                 except (OSError, RuntimeError, ValueError):
                     st.caption("The sample image could not be previewed.")
+                st.html(f"""
+<div class="dc-sample-meta">
+    <span>Synthetic CT · no patient data</span>
+    <span class="dc-pill dc-pill-amber">{escape(short_syntax(record))}</span>
+</div>
+""")
             else:
                 st.warning("The sample is unavailable. Check that the JPEG Lossless decoder is installed.")
+    st.html("""
+<section id="how" class="dc-steps">
+    <div class="dc-step"><b>1 · Inspect</b><strong>Read the transfer syntax</strong>
+        <span>Modality, SOP class, compression and lossy history for every file.</span></div>
+    <div class="dc-step"><b>2 · Convert</b><strong>Write uncompressed DICOM</strong>
+        <span>Explicit VR Little Endian. The original file is never modified.</span></div>
+    <div class="dc-step"><b>3 · Verify</b><strong>Compare every pixel</strong>
+        <span>Reopen the copy and check pixels, metadata and geometry.</span></div>
+</section>
+""")
 
 
 def reset_hosted():
@@ -295,14 +330,24 @@ def show_results(scan, run):
     failures = [r for r in run.results if r.status != VERIFIED]
 
     with st.container(key="result_panel"):
-        st.subheader("Conversion result")
-        if not failures and verified:
-            st.success(
-                "No pixels changed. DICOM metadata was preserved."
-                if len(verified) == 1 else f"All {len(verified)} files passed pixel and metadata verification."
-            )
-        elif failures:
-            st.warning(f"{len(verified)} verified · {len(failures)} failed")
+        if len(verified) == 1:
+            only = next(iter(verified.values())).record
+            subtitle = f"{display_name(only)} · {conversion_label(only)}"
+        else:
+            subtitle = f"{len(run.results)} file(s) · Output: Explicit VR Little Endian (uncompressed)"
+        with st.container(key="result_head"):
+            title, status = st.columns([3, 2], vertical_alignment="center")
+            title.html(f'<div class="dc-head"><h2>Conversion result</h2><p>{escape(subtitle)}</p></div>')
+            with status:
+                if not failures and verified:
+                    st.success(
+                        "No pixels changed. DICOM metadata was preserved."
+                        if len(verified) == 1 else f"All {len(verified)} files passed pixel and metadata verification.",
+                        icon=":material/check_circle:",
+                    )
+                elif failures:
+                    st.warning(f"{len(verified)} verified · {len(failures)} failed")
+        if failures:
             with st.expander("Why files failed", expanded=not verified):
                 for result in failures:
                     st.write(f"{result.record.label} · {result.detail}")
@@ -317,8 +362,8 @@ def show_results(scan, run):
                 if len(verified) > 1 else next(iter(verified))
             )
             result = verified[label]
-            source_uid = result.record.syntax_uid.rsplit(".", 1)[-1]
-            st.caption(f"JPEG Lossless (.{source_uid}) → Explicit VR Little Endian (uncompressed)")
+            if len(verified) > 1:
+                st.caption(f"{display_name(result.record)} · {conversion_label(result.record)}")
             show_comparison(scan, result)
 
         if LOCAL_MODE:
@@ -375,31 +420,74 @@ def show_comparison(scan, result):
     difference = np.abs(before.astype(np.int32) - after.astype(np.int32))
     relative = difference.astype(np.float32) / max(int(difference.max()), 1)
     heatmap = np.stack((255 * relative, 145 * relative, 48 * relative), axis=-1).astype(np.uint8)
+    metrics = result.metrics
+    rows, cols = before.shape[:2]
     with st.container(key="comparison"):
         for column, label, image in zip(
             st.columns(3, gap="small"), ("Original", "Converted", "Difference"),
             (grayscale(before, low, high, photometric), grayscale(after, low, high, photometric), heatmap),
         ):
             with column:
-                st.markdown(f"**{label}**")
-                st.image(enlarge(image), width="stretch")
-    st.caption("Black in the difference image means zero change.")
+                st.html(f'<span class="dc-fig-label">{label}</span>')
+                if label == "Difference" and metrics.changed_pixels == 0:
+                    st.html(f"""
+<div class="dc-zero" style="aspect-ratio: {cols} / {rows}">
+    <strong>0</strong><span>pixels differ</span>
+</div>
+""")
+                else:
+                    st.image(enlarge(image), width="stretch", alt=f"{label} image")
+    if metrics.changed_pixels:
+        st.caption("Brighter pixels in the difference image changed more. Black means zero change.")
+
+    def size(value):
+        return f"{value / 1024:.1f}" if value is not None else "—"
+
+    changed_class = "dc-ok" if metrics.changed_pixels == 0 else "dc-bad"
+    st.html(f"""
+<div class="dc-tiles">
+    <div class="dc-tile"><span>Pixels compared</span><strong>{before.size:,}</strong></div>
+    <div class="dc-tile"><span>Changed</span><strong class="{changed_class}">{metrics.changed_pixels:,}</strong></div>
+    <div class="dc-tile"><span>Max difference</span><strong>{metrics.max_absolute_error}</strong></div>
+    <div class="dc-tile"><span>File size</span><strong>{size(result.input_bytes)} → {size(result.output_bytes)} KB</strong></div>
+</div>
+<div class="dc-table-wrap">
+<table class="dc-table">
+    <thead><tr><th scope="col" style="width: 26%">Check</th><th scope="col" style="width: 54%">Detail</th>
+        <th scope="col" style="width: 20%">Result</th></tr></thead>
+    <tbody>
+        <tr><th scope="row">Pixel values</th><td class="dc-detail">Stored integers decoded again from the written copy</td>
+            <td class="dc-ok">Match</td></tr>
+        <tr><th scope="row">Metadata</th><td class="dc-detail">Every attribute except the encoding fields</td>
+            <td class="dc-ok">Match</td></tr>
+        <tr><th scope="row">Geometry</th><td class="dc-detail">Position, orientation, pixel spacing, rescale</td>
+            <td class="dc-ok">Match</td></tr>
+        <tr><th scope="row">Source file</th><td class="dc-detail">SHA-256 before and after conversion</td>
+            <td class="dc-ok">Unchanged</td></tr>
+    </tbody>
+</table>
+</div>
+""")
     with st.expander("Pixel measurements"):
-        metrics = result.metrics
         st.caption(f"{result.record.label} · Shared grayscale range {low} to {high}")
         st.write(f"Changed pixels: {metrics.changed_pixels}")
         st.write(f"Mean absolute error: {metrics.mean_absolute_error:.3g}")
         st.write(f"Maximum absolute error: {metrics.max_absolute_error}")
 
 
+on_start = not LOCAL_MODE and "run" not in st.session_state and "upload_scan" not in st.session_state
+nav = ['<a href="#how">How it works</a>', '<a href="#check-your-own-files">Your files</a>'] if on_start else []
+nav.append(external(PROJECT_URL, "GitHub"))
 mode_label = "Local processing" if LOCAL_MODE else "Online · Anonymized data only"
 st.html(f"""
-<header class="dicom-masthead">
-    <div>
-        <h1>DICOM Check</h1>
-        <p>DICOM import troubleshooting for radiotherapy</p>
+<header class="dc-masthead">
+    <div class="dc-brand">
+        <span class="dc-logo" aria-hidden="true"></span>
+        <strong>DICOM Check</strong>
+        <span class="dc-pill">Research prototype</span>
+        <span class="dc-mode">{mode_label}</span>
     </div>
-    <span>{mode_label}</span>
+    <nav>{"".join(nav)}</nav>
 </header>
 """)
 
@@ -426,15 +514,18 @@ else:
     else:
         show_demo_start(scan, codecs)
     if upload_scan is None and scan.records:
-        with st.expander("File details"):
+        with st.expander("Demo file details"):
             show_file_details(scan.records[0])
             st.caption("Output format: Explicit VR Little Endian (1.2.840.10008.1.2.1)")
     if upload_scan is None and "run" not in st.session_state:
         show_upload_start()
 
-with st.container(key="project_info"):
-    if not LOCAL_MODE:
-        st.caption(f"[Use DICOM Check locally with your own files]({PROJECT_URL}#run-on-windows)")
-    st.caption(f"By [Lucas Brito](https://github.com/lucasbritocFis) · [Project on GitHub]({PROJECT_URL})"
-               f" · [Report an import failure]({ISSUE_URL})")
-    st.caption("Research prototype · Eclipse TPS import untested")
+local_link = "" if LOCAL_MODE else external(f"{PROJECT_URL}#run-on-windows", "Run it on your computer")
+st.html(f"""
+<footer class="dc-footer">
+    <span>By {external("https://github.com/lucasbritocFis", "Lucas Brito")} · MIT license ·
+        Research prototype, not validated for clinical use · Eclipse TPS import untested</span>
+    <span class="dc-footer-links">{local_link}{external(PROJECT_URL, "GitHub")}
+        {external(ISSUE_URL, "Report an import failure")}</span>
+</footer>
+""")

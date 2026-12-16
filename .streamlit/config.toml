@@ -1,10 +1,18 @@
 [theme]
 base = "light"
-primaryColor = "#173B68"
-backgroundColor = "#F4F7FA"
+primaryColor = "#0B6E78"
+backgroundColor = "#F5F7FA"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#17283B"
-font = "sans serif"
+textColor = "#0F1B2A"
+linkColor = "#0B6E78"
+borderColor = "#E2E8EF"
+dataframeBorderColor = "#E2E8EF"
+dataframeHeaderBackgroundColor = "#F5F7FA"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap, monospace"
+baseRadius = "10px"
+buttonRadius = "10px"
+showWidgetBorder = true
 
 [browser]
 gatherUsageStats = false

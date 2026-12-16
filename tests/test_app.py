@@ -33,7 +33,8 @@ def test_streamlit_scan_convert_view_and_clear(tmp_path, make_dicom, monkeypatch
     assert not app.exception
     assert "No pixels changed" in app.success[0].value
     assert any("Changed pixels: 0" in item.value for item in app.markdown)
-    assert len(app.get("image") or app.get("imgs")) == 3
+    assert len(app.get("image") or app.get("imgs")) == 2
+    assert any("pixels differ" in str(item.proto) for item in app.get("html"))
     assert len(app.get("download_button")) == 1
     assert len(list(destination.glob("*/verification.csv"))) == 1
     assert sorted(path.name for path in destination.glob("*/dicom/*")) == ["slice"]
@@ -59,7 +60,8 @@ def test_hosted_demo_converts_without_exposing_folders(monkeypatch):
     assert not app.exception
     assert "No pixels changed" in app.success[0].value
     assert any("Changed pixels: 0" in item.value for item in app.markdown)
-    assert len(app.get("image") or app.get("imgs")) == 3
+    assert len(app.get("image") or app.get("imgs")) == 2
+    assert any("pixels differ" in str(item.proto) for item in app.get("html"))
     assert len(app.get("download_button")) == 2
 
     next(button for button in app.button if button.label == "Start over").click().run()
@@ -100,7 +102,8 @@ def test_hosted_upload_requires_consent_then_converts_and_resets(tmp_path, make_
     assert any("one" in option for option in app.selectbox(key="viewer_instance").options)
     assert len(list(workspace.glob("output/*/dicom-check.zip"))) == 1
     assert "run_zip" not in app.session_state or isinstance(app.session_state.run_zip, Path)
-    assert len(app.get("image") or app.get("imgs")) == 3
+    assert len(app.get("image") or app.get("imgs")) == 2
+    assert any("pixels differ" in str(item.proto) for item in app.get("html"))
     labels = [button.label for button in app.get("download_button")]
     assert labels == ["Download converted files (ZIP)", "Download report (CSV)"]
 
@@ -108,4 +111,4 @@ def test_hosted_upload_requires_consent_then_converts_and_resets(tmp_path, make_
     assert not app.exception
     assert "upload_scan" not in app.session_state and "run" not in app.session_state
     assert not workspace.exists()
-    assert app.button(key="convert_button").label == "Try the synthetic CT demo"
+    assert app.button(key="convert_button").label == "Try the demo CT"
