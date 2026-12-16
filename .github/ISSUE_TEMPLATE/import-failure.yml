@@ -1,0 +1,69 @@
+name: Report an import failure
+description: Tell us about a DICOM image series that a treatment planning system would not import.
+title: "[Import failure] "
+labels: ["import-failure"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing a real case. These reports decide which encodings and systems DICOM Check supports next.
+
+        **Never attach DICOM files or screenshots that show patient information.** Describe the case instead.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Patient privacy
+      options:
+        - label: This report contains no patient names, IDs, dates of birth or other identifiers.
+          required: true
+  - type: input
+    id: tps
+    attributes:
+      label: Planning system and version
+      placeholder: "e.g. Eclipse 16.1, RayStation 2024A, Monaco 6"
+    validations:
+      required: true
+  - type: dropdown
+    id: modality
+    attributes:
+      label: Modality
+      options: [CT, MR, PET, Other]
+    validations:
+      required: true
+  - type: input
+    id: syntax
+    attributes:
+      label: Transfer Syntax UID
+      description: Shown under File details in DICOM Check, e.g. 1.2.840.10008.1.2.4.70
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Where the images came from
+      placeholder: "e.g. external imaging center CD, PACS export, AI segmentation tool, scanner vendor and model"
+  - type: textarea
+    id: error
+    attributes:
+      label: Error message from the planning system
+      description: Copy the text of the error. Remove any patient information first.
+      render: text
+  - type: input
+    id: status
+    attributes:
+      label: DICOM Check status and reason
+      placeholder: "e.g. Eligible · Header meets the conversion checks / Inspect only · Conversion requires JPEG Lossless"
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Did the converted copy import?
+      options:
+        - "Yes, the converted copy imported"
+        - "No, it still failed"
+        - "Not tried, or the file was not eligible for conversion"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else

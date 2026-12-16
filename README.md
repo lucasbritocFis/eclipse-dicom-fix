@@ -4,6 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **[Try it in your browser →](https://dicom-lossless-check.streamlit.app/)** Use the synthetic CT demo or your own anonymized files.
+Had a series that your planning system would not import? **[Report the case](https://github.com/lucasbritocFis/eclipse-dicom-fix/issues/new?template=import-failure.yml)** to shape what DICOM Check supports next.
 
 ![DICOM Check finds a JPEG Lossless transfer syntax, converts the image to uncompressed DICOM and verifies that all 16,384 pixels are unchanged](docs/demo.gif)
 
@@ -21,7 +22,7 @@ When a CT series opens in a DICOM viewer and fails to import into a treatment pl
 
 Try it at **https://dicom-lossless-check.streamlit.app/**. The hosted app opens with a synthetic CT image encoded as JPEG Lossless .70. Select **Try the synthetic CT demo** to see the original, the converted image, and the difference map. Download the converted DICOM and CSV report from the result, or open **File details** to inspect the source encoding.
 
-To check your own images online, confirm that they are anonymized, upload up to 400 DICOM files (200 MB in total), and select **Check files**. The table shows each file's encoding, status and reason. Select **Convert & verify** to convert the eligible files, then download them as a ZIP with the CSV report. Uploads are written to a temporary folder on the server under numbered names and removed when you select **Start over** or the session ends. Hosted mode never reads other server paths. **Do not upload identifiable patient data to the hosted app.** Run DICOM Check locally for those files.
+To check your own images online, confirm that they are anonymized, upload up to 400 DICOM files (100 MB in total, 50 MB per file), and select **Check files**. The table shows each file's name, encoding, status and reason. Select **Convert & verify** to convert the eligible files, then download them as a ZIP with the CSV report. Uploads are written to a temporary folder on the server under numbered names and removed when you select **Start over** or the session ends. Hosted mode never reads other server paths. **Do not upload identifiable patient data to the hosted app.** Run DICOM Check locally for those files.
 
 For Streamlit Community Cloud, use `app.py` as the entry point and select Python 3.12. The app reads `requirements.txt` on startup. To deploy privately, use the visibility settings in Streamlit Community Cloud before inviting viewers.
 

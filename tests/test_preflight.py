@@ -258,11 +258,20 @@ def test_outputs_zip_contains_only_verified_outputs(tmp_path, make_dicom):
     make_dicom(source / "native", ExplicitVRLittleEndian)
     scan = scan_folder(source)
     run = convert_selected(scan, [r.label for r in scan.records if r.status == ELIGIBLE], tmp_path / "out")
-    archive = zipfile.ZipFile(io.BytesIO(outputs_zip(run.results)))
-    assert sorted(archive.namelist()) == ["a", "nested/b"]
-    verified = next(r for r in run.results if r.record.relative_path.name == "a")
-    assert archive.read("a") == verified.output.read_bytes()
+    target = tmp_path / "bundle.zip"
+    assert outputs_zip(run.results, target) == target
+    with zipfile.ZipFile(target) as archive:
+        assert sorted(archive.namelist()) == ["a", "nested/b"]
+        verified = next(r for r in run.results if r.record.relative_path.name == "a")
+        assert archive.read("a") == verified.output.read_bytes()
 
     verified.output.write_bytes(b"tampered")
     with pytest.raises(PreflightError, match="changed after verification"):
-        outputs_zip(run.results)
+        outputs_zip(run.results, tmp_path / "tampered.zip")
+    assert not (tmp_path / "tampered.zip").exists()
+
+
+def test_upload_limit_is_100_mb():
+    import eclipse_dicom_fix
+
+    assert eclipse_dicom_fix.MAX_UPLOAD_BYTES == 100 * 1024 * 1024

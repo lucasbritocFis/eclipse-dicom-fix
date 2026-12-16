@@ -29,6 +29,25 @@ from eclipse_dicom_fix import (
 ROOT = Path(__file__).resolve().parent
 DEMO_SOURCE = ROOT / "examples" / "demo"
 PROJECT_URL = "https://github.com/lucasbritocFis/eclipse-dicom-fix"
+ISSUE_URL = "https://github.com/lucasbritocFis/eclipse-dicom-fix/issues/new?template=import-failure.yml"
+SHORT_SYNTAX = {
+    "1.2.840.10008.1.2": "Implicit VR Little Endian",
+    "1.2.840.10008.1.2.1": "Explicit VR Little Endian",
+    "1.2.840.10008.1.2.1.99": "Deflated Explicit VR Little Endian",
+    "1.2.840.10008.1.2.2": "Explicit VR Big Endian",
+    "1.2.840.10008.1.2.4.50": "JPEG Baseline (lossy)",
+    "1.2.840.10008.1.2.4.51": "JPEG Extended (lossy)",
+    "1.2.840.10008.1.2.4.57": "JPEG Lossless (.57)",
+    "1.2.840.10008.1.2.4.70": "JPEG Lossless SV1 (.70)",
+    "1.2.840.10008.1.2.4.80": "JPEG-LS Lossless (.80)",
+    "1.2.840.10008.1.2.4.81": "JPEG-LS Near-Lossless (.81)",
+    "1.2.840.10008.1.2.4.90": "JPEG 2000 Lossless (.90)",
+    "1.2.840.10008.1.2.4.91": "JPEG 2000 (.91)",
+    "1.2.840.10008.1.2.4.201": "HTJ2K Lossless (.201)",
+    "1.2.840.10008.1.2.4.202": "HTJ2K Lossless RPCL (.202)",
+    "1.2.840.10008.1.2.4.203": "HTJ2K (.203)",
+    "1.2.840.10008.1.2.5": "RLE Lossless",
+}
 LOCAL_MODE = os.environ.get("DICOM_PREFLIGHT_LOCAL") == "1" and st.get_option("server.address") in (
     "127.0.0.1", "::1", "localhost",
 )
@@ -78,7 +97,16 @@ def scan_controls():
     return st.session_state.get("scan")
 
 
-def show_inventory(scan):
+def short_syntax(record):
+    return SHORT_SYNTAX.get(record.syntax_uid, record.syntax) or "—"
+
+
+def upload_name(record):
+    """Return the uploaded file name without the numbered staging prefix."""
+    return record.relative_path.name.split("_", 1)[-1]
+
+
+def show_inventory(scan, file_names=False):
     records = scan.records
     readable = sum(record.status != UNREADABLE for record in records)
     candidates = sum(record.status == ELIGIBLE for record in records)
@@ -102,8 +130,9 @@ def show_inventory(scan):
     st.dataframe(
         [
             {
-                "Instance": r.label, "Modality": r.modality or "—", "SOP Class": r.sop_class or "—",
-                "Transfer syntax": r.syntax or "—", "Compression": r.compression,
+                "Instance": r.label, **({"File": upload_name(r)} if file_names else {}),
+                "Modality": r.modality or "—", "SOP Class": r.sop_class or "—",
+                "Transfer syntax": short_syntax(r), "Compression": r.compression,
                 "Lossy history": r.lossy_history, "Status": r.status,
             }
             for r in selected.values()
@@ -257,7 +286,7 @@ def show_upload_inventory(scan, codecs):
                     st.rerun()
         else:
             st.info("None of these files can be converted. The table shows each file's encoding and the reason.")
-        show_inventory(scan)
+        show_inventory(scan, file_names=True)
         st.button("Start over", key="upload_reset", on_click=reset_hosted)
 
 
@@ -279,8 +308,12 @@ def show_results(scan, run):
                     st.write(f"{result.record.label} · {result.detail}")
 
         if verified:
+            uploaded = "upload_scan" in st.session_state
             label = (
-                st.selectbox("Image to compare", list(verified), key="viewer_instance")
+                st.selectbox(
+                    "Image to compare", list(verified), key="viewer_instance",
+                    format_func=lambda item: f"{item} · {upload_name(verified[item].record)}" if uploaded else item,
+                )
                 if len(verified) > 1 else next(iter(verified))
             )
             result = verified[label]
@@ -297,12 +330,13 @@ def show_results(scan, run):
             if not LOCAL_MODE and len(verified) > 1:
                 if "run_zip" not in st.session_state:
                     try:
-                        st.session_state.run_zip = outputs_zip(run.results)
+                        st.session_state.run_zip = outputs_zip(run.results, run.folder / "dicom-check.zip")
                     except (PreflightError, OSError):
                         st.session_state.run_zip = None
                 if st.session_state.run_zip:
+                    zip_path = st.session_state.run_zip
                     st.download_button(
-                        "Download converted files (ZIP)", st.session_state.run_zip, file_name="dicom-check.zip",
+                        "Download converted files (ZIP)", lambda: zip_path.read_bytes(), file_name="dicom-check.zip",
                         mime="application/zip", type="primary", on_click="ignore",
                     )
                 else:
@@ -401,5 +435,6 @@ else:
 with st.container(key="project_info"):
     if not LOCAL_MODE:
         st.caption(f"[Use DICOM Check locally with your own files]({PROJECT_URL}#run-on-windows)")
-    st.caption(f"By [Lucas Brito](https://github.com/lucasbritocFis) · [Project on GitHub]({PROJECT_URL})")
+    st.caption(f"By [Lucas Brito](https://github.com/lucasbritocFis) · [Project on GitHub]({PROJECT_URL})"
+               f" · [Report an import failure]({ISSUE_URL})")
     st.caption("Research prototype · Eclipse TPS import untested")

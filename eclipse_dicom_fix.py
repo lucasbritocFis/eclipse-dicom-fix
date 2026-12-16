@@ -60,7 +60,7 @@ UNREADABLE = "Unreadable"
 VERIFIED = "Verified"
 FAILED = "Failed"
 MAX_UPLOAD_FILES = 400
-MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 
 
 class PreflightError(ValueError):
@@ -579,15 +579,18 @@ def stage_uploads(files: Iterable[tuple[str, bytes]], folder: Path) -> Path:
     return folder
 
 
-def outputs_zip(results: Iterable[Result]) -> bytes:
-    """Bundle verified outputs, refusing any file that changed after verification."""
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for result in results:
-            if result.status != VERIFIED or result.output is None:
-                continue
-            data = result.output.read_bytes()
-            if hashlib.sha256(data).hexdigest() != result.output_hash:
-                raise PreflightError("A converted file changed after verification.")
-            archive.writestr(result.record.relative_path.as_posix(), data)
-    return buffer.getvalue()
+def outputs_zip(results: Iterable[Result], destination: Path) -> Path:
+    """Write verified outputs to a ZIP on disk, refusing any file that changed after verification."""
+    try:
+        with zipfile.ZipFile(destination, "x", zipfile.ZIP_DEFLATED) as archive:
+            for result in results:
+                if result.status != VERIFIED or result.output is None:
+                    continue
+                data = result.output.read_bytes()
+                if hashlib.sha256(data).hexdigest() != result.output_hash:
+                    raise PreflightError("A converted file changed after verification.")
+                archive.writestr(result.record.relative_path.as_posix(), data)
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+    return destination

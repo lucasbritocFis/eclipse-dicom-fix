@@ -88,10 +88,18 @@ def test_hosted_upload_requires_consent_then_converts_and_resets(tmp_path, make_
     assert any("3 scanned" in caption.value for caption in app.caption)
     workspace = Path(app.session_state.upload_workspace.name)
     assert workspace.is_dir()
+    table = app.dataframe[0].value
+    assert list(table["File"]) == ["one", "two", "native"]
+    assert list(table["Transfer syntax"]) == [
+        "JPEG Lossless SV1 (.70)", "JPEG Lossless SV1 (.70)", "Explicit VR Little Endian",
+    ]
 
     app.button(key="upload_convert").click().run()
     assert not app.exception
     assert "All 2 files passed" in app.success[0].value
+    assert any("one" in option for option in app.selectbox(key="viewer_instance").options)
+    assert len(list(workspace.glob("output/*/dicom-check.zip"))) == 1
+    assert "run_zip" not in app.session_state or isinstance(app.session_state.run_zip, Path)
     assert len(app.get("image") or app.get("imgs")) == 3
     labels = [button.label for button in app.get("download_button")]
     assert labels == ["Download converted files (ZIP)", "Download report (CSV)"]
